@@ -25,8 +25,11 @@ pip install "sap_cloud_sdk[compliance]"
 Installs `agent-governance-toolkit-core>=4.0.0` from PyPI. Base
 `pip install sap_cloud_sdk` remains AGT-free.
 
-Importing the module without the extra raises `AGTNotInstalledError`
-with an actionable message.
+Importing `sap_cloud_sdk.compliance` without the extra succeeds; AGT is
+loaded lazily. Constructing `SAPComplianceMiddleware` with
+`prompt_injection_detection=True` or evaluating against a policy file
+without the extra installed raises `AGTNotInstalledError` with an
+actionable message.
 
 ## Quick start
 
@@ -51,7 +54,12 @@ if not decision.allowed:
 ```
 
 `decision` is a flat `ComplianceDecision` — access `.allowed`, `.rule_id`,
-`.reason`, `.severity`, `.prompt_injection_score`, `.latency_ms` directly.
+`.reason`, `.severity`, `.action`, `.prompt_injection_score`,
+`.latency_ms` directly. `.action` carries AGT's raw policy verb
+(`allow`, `deny`, `warn`, `require_approval`, `log`) — empty when the
+decision came from the prompt-injection detector or the no-policy path.
+`.severity` is derived from `.action` (`deny` → `high`,
+`warn`/`require_approval` → `warn`, `allow`/`log` → `info`).
 
 ## Configuration
 
@@ -63,6 +71,7 @@ if not decision.allowed:
 | `policy_file` | YAML file (or directory) consumed by AGT's `PolicyEngine`. |
 | `profile_file` | Agent profile YAML — risk class, purpose, data categories. |
 | `prompt_injection_detection` | Enable AGT's prompt-injection detector. |
+| `injection_sensitivity` | Detector sensitivity — `low` \| `balanced` \| `high`. Default `balanced`. |
 | `fail_closed` | Deny on evaluator exception (default `True`). |
 
 `SAPComplianceMiddleware.from_paths(...)` is the sugar factory. Instantiate
@@ -77,6 +86,9 @@ Public re-exports from `sap_cloud_sdk.compliance`:
 - `ComplianceConfig` — configuration dataclass.
 - `AgentProfile` — profile dataclass.
 - `ComplianceDecision` — flat result type.
+- `Stage` — typed lifecycle enum (`PRE_INPUT`, `PRE_TOOL`, `POST_TOOL`,
+  `PRE_OUTPUT`). `str` subclass — passing `stage="pre_tool"` or
+  `stage=Stage.PRE_TOOL` both work.
 - Exceptions: `ComplianceError`, `PolicyLoadError`, `ProfileValidationError`,
   `AnnexIVGenerationError`, `AGTNotInstalledError`.
 
@@ -122,8 +134,19 @@ Wraps AGT's `EUAIActRiskClassifier`.
 
 ### Policy stages
 
-`evaluate()` accepts `stage=` (`pre_input`, `pre_tool`, `post_tool`,
-`pre_output`). Rules filter by matching `stage`. Default is `pre_tool`.
+`evaluate()` accepts `stage=` — either a string literal (`"pre_input"`,
+`"pre_tool"`, `"post_tool"`, `"pre_output"`) or the typed `Stage` enum.
+Rules filter by matching `stage`. Default is `"pre_tool"`.
+
+```python
+from sap_cloud_sdk.compliance import Stage
+
+decision = middleware.evaluate(
+    prompt="Approve PO",
+    action="tool:po.create",
+    stage=Stage.POST_TOOL,
+)
+```
 
 ### Grafana dashboard
 
@@ -141,8 +164,11 @@ variables. Panels consume OTLP-exported metrics — no extra scrapers.
 
 ## Troubleshooting
 
-**`AGTNotInstalledError` on import.** The compliance extra is not
-installed. Reinstall with `pip install "sap_cloud_sdk[compliance]"`.
+**`AGTNotInstalledError` when constructing or evaluating.** The
+compliance extra is not installed. Reinstall with
+`pip install "sap_cloud_sdk[compliance]"`, or set
+`prompt_injection_detection=False` and omit `policy_file` for a no-op
+middleware.
 
 **`ProfileValidationError` on `load_profile()`.** The YAML is missing a
 required field (`id`, `intended_purpose`, `risk_class`) or `risk_class`
