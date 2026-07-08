@@ -1,11 +1,12 @@
 """Configuration and validation for SAP Compliance module.
 
-Groups every knob accepted by :class:`ComplianceClient` so that callers can
-build a configuration object independently of client instantiation.
+Groups every knob accepted by :class:`SAPComplianceMiddleware` so that
+callers can build a configuration object independently of middleware
+instantiation.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -28,20 +29,18 @@ def _validate_agent_name(value: str) -> None:
 
 @dataclass
 class ComplianceConfig:
-    """Compliance client configuration.
+    """Compliance middleware configuration.
 
     Args:
         agent_name: Stable identifier for the agent (used in telemetry labels
             and audit records). Validated against ``[a-zA-Z0-9._-]``.
         policy_file: Path to a YAML policy file consumed by AGT's
-            ``PolicyEvaluator``. When omitted, the client evaluates against
-            defaults only.
+            ``PolicyEvaluator``. When omitted, the middleware evaluates as
+            allow-all with a ``reason="no policy"`` decision.
         profile_file: Path to the agent profile YAML (risk class, purpose,
             data categories). Required for EU AI Act Annex-III attestation.
         prompt_injection_detection: When ``True``, wraps inbound prompts in
             AGT's ``PromptInjectionDetector`` prior to policy evaluation.
-        audit_sink: Reserved for wiring an Audit Log NG client. When ``None``,
-            audit records are dropped after evaluation (dev/test only).
         fail_closed: When ``True``, an evaluator exception denies the request;
             when ``False``, exceptions are surfaced to the caller.
     """
@@ -50,9 +49,7 @@ class ComplianceConfig:
     policy_file: Optional[Path] = None
     profile_file: Optional[Path] = None
     prompt_injection_detection: bool = True
-    audit_sink: Optional[object] = None
     fail_closed: bool = True
-    extra_labels: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Validate required fields."""
