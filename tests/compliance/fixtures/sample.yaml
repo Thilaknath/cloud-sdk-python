@@ -1,0 +1,23 @@
+name: sample-policy
+description: Fixture policy for SDK compliance unit tests.
+agent: sample-agent
+default_action: deny
+rules:
+  - name: allow-vendor-search
+    description: Allow vendor discovery.
+    stage: pre_tool
+    condition: 'action == "tool:vendor.search"'
+    action: allow
+    priority: 200
+  - name: deny-blocked-vendor
+    description: Block vendor blocklist.
+    stage: pre_tool
+    condition: 'action == "tool:vendor.create" and vendor_id == "vendor-blocked"'
+    action: deny
+    priority: 100
+  - name: require-approval-large-amount
+    description: Amounts over 10000 require human approval.
+    stage: pre_tool
+    condition: 'amount > 10000'
+    action: require_approval
+    priority: 50

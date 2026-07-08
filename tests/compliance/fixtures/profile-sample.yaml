@@ -1,0 +1,39 @@
+schema_version: "1.0"
+id: sample-agent
+display_name: Sample Agent
+description: Fixture profile for SDK compliance unit tests.
+owner_team: platform
+owner_email: platform@example.com
+version: "1.0.0"
+deployed_at: "2026-01-01"
+repo_path: example.com/sample-agent
+risk_class: high
+autonomy_level: supervised
+data_classification: internal
+pii_handling: reject
+retention_days: 90
+hitl_required: true
+hitl_trigger: "amount > 10000"
+model_provider: example-provider
+model_name: example-model
+framework: langgraph
+intended_purpose: Test the SDK compliance module.
+known_limitations:
+  - Fixture data only.
+risk_mitigations:
+  - Reviewed by SDK maintainers.
+data_categories:
+  - internal
+eu_ai_act:
+  domain: essential_services
+  capabilities:
+    - autonomous_decision_making
+  has_human_oversight: true
+  transparency_disclosure: true
+  logs_decisions: true
+  tested_for_bias: true
+  has_documentation: true
+  has_quality_management: true
+  data_governance: true
+  cybersecurity_measures: true
+  accuracy_metrics_available: true
