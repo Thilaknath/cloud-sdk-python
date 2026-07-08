@@ -1,0 +1,107 @@
+name: annex-iv-reusable
+
+# Reusable workflow that regenerates docs/annex-iv.generated.md and fails
+# if the committed copy has drifted. Consume it from any agent repo:
+#
+#     jobs:
+#       annex-iv:
+#         uses: SAP/cloud-sdk-python/.github/workflows/annex-iv-reusable.yml@main
+#         with:
+#           repo-root: .
+
+on:
+  workflow_call:
+    inputs:
+      repo-root:
+        description: "Path to the agent repository root (relative to $GITHUB_WORKSPACE)."
+        required: false
+        type: string
+        default: "."
+      policies-dir:
+        description: "Directory containing policy YAML files. Defaults to <repo-root>/policies."
+        required: false
+        type: string
+        default: ""
+      output-path:
+        description: "Path to the generated Markdown file. Defaults to <repo-root>/docs/annex-iv.generated.md."
+        required: false
+        type: string
+        default: ""
+      system-name:
+        description: "System name recorded in Annex IV Section 1."
+        required: false
+        type: string
+        default: ""
+      provider:
+        description: "Provider under Article 3(3)."
+        required: false
+        type: string
+        default: ""
+      description:
+        description: "Free-text system description."
+        required: false
+        type: string
+        default: ""
+      python-version:
+        description: "Python version used to run the generator."
+        required: false
+        type: string
+        default: "3.12"
+      sdk-version:
+        description: "PEP 440 spec for sap_cloud_sdk[compliance] (e.g. '>=0.34.0')."
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  regenerate-and-check-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout consumer repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install sap_cloud_sdk[compliance]
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.sdk-version }}" ]; then
+            python -m pip install "sap_cloud_sdk[compliance]${{ inputs.sdk-version }}"
+          else
+            python -m pip install "sap_cloud_sdk[compliance]"
+          fi
+
+      - name: Regenerate Annex IV
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=("${{ inputs.repo-root }}")
+          if [ -n "${{ inputs.policies-dir }}" ]; then
+            args+=("--policies-dir" "${{ inputs.policies-dir }}")
+          fi
+          if [ -n "${{ inputs.output-path }}" ]; then
+            args+=("--output" "${{ inputs.output-path }}")
+          fi
+          if [ -n "${{ inputs.system-name }}" ]; then
+            args+=("--system-name" "${{ inputs.system-name }}")
+          fi
+          if [ -n "${{ inputs.provider }}" ]; then
+            args+=("--provider" "${{ inputs.provider }}")
+          fi
+          if [ -n "${{ inputs.description }}" ]; then
+            args+=("--description" "${{ inputs.description }}")
+          fi
+          python -m sap_cloud_sdk.compliance.annex_iv "${args[@]}"
+
+      - name: Fail on drift
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git diff --exit-code -- '**/annex-iv.generated.md'; then
+            echo "::error::Annex IV drift detected. Run 'python -m sap_cloud_sdk.compliance.annex_iv <repo-root>' locally, commit the result, and push."
+            exit 1
+          fi
