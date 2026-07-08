@@ -228,11 +228,13 @@ class SAPComplianceMiddleware:
             raise ComplianceError(f"Policy evaluation failed: {exc}") from exc
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
+        action = str(getattr(decision, "action", "") or "")
         return ComplianceDecision(
             allowed=bool(getattr(decision, "allowed", False)),
             rule_id=getattr(decision, "matched_rule", "") or "",
             reason=getattr(decision, "reason", "") or "",
-            severity="info",
+            severity=_severity_from_action(action),
+            action=action,
             prompt_injection_score=injection_score,
             latency_ms=latency_ms,
         )
@@ -247,6 +249,24 @@ def _fail_closed(source: str, exc: Exception) -> ComplianceDecision:
     )
 
 
+_ACTION_SEVERITY = {
+    "allow": "info",
+    "log": "info",
+    "warn": "warn",
+    "require_approval": "warn",
+    "deny": "high",
+}
+
+
+def _severity_from_action(action: str) -> str:
+    """Map an AGT policy action verb to a severity label.
+
+    Unknown or empty actions fall back to ``info`` so the field always carries
+    a legal value even if AGT introduces a new action verb.
+    """
+    return _ACTION_SEVERITY.get(action, "info")
+
+
 def _emit_decision_attrs(decision: ComplianceDecision, *, stage: str) -> None:
     add_span_attribute("compliance.stage", stage)
     add_span_attribute("compliance.allowed", decision.allowed)
@@ -254,6 +274,8 @@ def _emit_decision_attrs(decision: ComplianceDecision, *, stage: str) -> None:
         add_span_attribute("compliance.rule_id", decision.rule_id)
     if decision.severity:
         add_span_attribute("compliance.severity", decision.severity)
+    if decision.action:
+        add_span_attribute("compliance.action", decision.action)
     if decision.prompt_injection_score is not None:
         add_span_attribute(
             "compliance.prompt_injection_score", decision.prompt_injection_score

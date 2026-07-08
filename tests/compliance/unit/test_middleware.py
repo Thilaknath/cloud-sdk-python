@@ -162,3 +162,31 @@ def test_middleware_emits_span_attributes(monkeypatch: pytest.MonkeyPatch) -> No
     _mw().evaluate("hello", action="tool:vendor.search", stage="pre_tool")
     assert captured["compliance.stage"] == "pre_tool"
     assert captured["compliance.allowed"] is True
+
+
+def test_middleware_forwards_action_and_severity_deny() -> None:
+    d = _mw().evaluate(
+        "order",
+        action="tool:vendor.create",
+        tool_args={"vendor_id": "vendor-blocked"},
+    )
+    assert d.allowed is False
+    assert d.action == "deny"
+    assert d.severity == "high"
+
+
+def test_middleware_forwards_action_and_severity_allow() -> None:
+    d = _mw().evaluate("hello", action="tool:vendor.search")
+    assert d.allowed is True
+    assert d.action == "allow"
+    assert d.severity == "info"
+
+
+def test_middleware_forwards_require_approval() -> None:
+    d = _mw().evaluate(
+        "order",
+        action="tool:po.create",
+        tool_args={"amount": 50000},
+    )
+    assert d.action == "require_approval"
+    assert d.severity == "warn"

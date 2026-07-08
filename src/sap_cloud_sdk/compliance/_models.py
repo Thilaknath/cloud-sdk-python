@@ -42,6 +42,9 @@ class ComplianceDecision:
         rule_id: Identifier of the matched rule (empty when no rule matched).
         reason: Human-readable justification, safe to surface to the caller.
         severity: One of ``info``, ``low``, ``medium``, ``high``, ``critical``.
+        action: AGT policy action verb: ``allow``, ``deny``, ``warn``,
+            ``require_approval``, ``log``. Empty when no policy engine ran or
+            the decision came from the prompt-injection detector.
         prompt_injection_score: Score in ``[0, 1]`` when detection ran;
             ``None`` otherwise.
         latency_ms: Policy evaluation latency in milliseconds (``None`` when
@@ -53,6 +56,7 @@ class ComplianceDecision:
     rule_id: str = ""
     reason: str = ""
     severity: str = "info"
+    action: str = ""
     prompt_injection_score: Optional[float] = None
     latency_ms: Optional[float] = None
     evaluated_at: datetime = field(default_factory=_utcnow)
