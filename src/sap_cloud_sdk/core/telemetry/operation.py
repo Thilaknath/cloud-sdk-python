@@ -206,5 +206,13 @@ class Operation(str, Enum):
     AGENT_MEMORY_GET_RETENTION_CONFIG = "get_retention_config"
     AGENT_MEMORY_UPDATE_RETENTION_CONFIG = "update_retention_config"
 
+    # Compliance Operations
+    COMPLIANCE_CREATE_CLIENT = "compliance_create_client"
+    COMPLIANCE_POLICY_EVALUATE = "policy_evaluate"
+    COMPLIANCE_PROFILE_LOAD = "profile_load"
+    COMPLIANCE_PROMPT_INJECTION_DETECT = "prompt_injection_detect"
+    COMPLIANCE_ANNEX_IV_GENERATE = "annex_iv_generate"
+    COMPLIANCE_EU_AI_ACT_CHECK = "eu_ai_act_check"
+
     def __str__(self) -> str:
         return self.value

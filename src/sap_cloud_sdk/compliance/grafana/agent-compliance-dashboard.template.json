@@ -1,0 +1,149 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "schemaVersion": 38,
+  "tags": ["sap-cloud-sdk", "compliance", "eu-ai-act"],
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "type": "datasource",
+        "label": "Prometheus",
+        "query": "prometheus",
+        "current": {"text": "Prometheus", "value": "Prometheus"}
+      },
+      {
+        "name": "agent",
+        "type": "query",
+        "label": "Agent",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+        "query": "label_values(sap_cloud_sdk_compliance_policy_evaluate_duration_count, service_name)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": {"text": "All", "value": "$__all"}
+      }
+    ]
+  },
+  "time": {"from": "now-1h", "to": "now"},
+  "title": "SAP Cloud SDK — Compliance",
+  "uid": "sap-cloud-sdk-compliance",
+  "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "Policy decisions",
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+      "collapsed": false
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Policy evaluations per second",
+      "description": "Rate of policy evaluations, split by outcome (allow/deny/approval_required).",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 1},
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(sap_cloud_sdk_compliance_policy_evaluate_duration_count{service_name=~\"$agent\"}[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "fillOpacity": 20, "stacking": {"mode": "normal"}}
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Policy evaluation latency (p50/p95/p99)",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 1},
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(sap_cloud_sdk_compliance_policy_evaluate_duration_bucket{service_name=~\"$agent\"}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(sap_cloud_sdk_compliance_policy_evaluate_duration_bucket{service_name=~\"$agent\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(sap_cloud_sdk_compliance_policy_evaluate_duration_bucket{service_name=~\"$agent\"}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 200,
+      "type": "row",
+      "title": "Prompt injection",
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 9},
+      "collapsed": false
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Prompt-injection detections",
+      "description": "Number of inbound prompts flagged by the AGT PromptInjectionDetector.",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 10},
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (threat_level) (rate(sap_cloud_sdk_compliance_prompt_injection_detect_duration_count{service_name=~\"$agent\", is_injection=\"true\"}[5m]))",
+          "legendFormat": "{{threat_level}}"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "cps"}}
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "EU AI Act — Article 12 log volume (24h)",
+      "description": "Audit records emitted in the last 24h. Article 12 requires automatic logging for high-risk systems.",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 10},
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(sap_cloud_sdk_compliance_policy_evaluate_duration_count{service_name=~\"$agent\"}[24h]))",
+          "legendFormat": "audit records"
+        }
+      ]
+    },
+    {
+      "id": 300,
+      "type": "row",
+      "title": "Errors",
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 19},
+      "collapsed": false
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Compliance module errors",
+      "description": "Errors emitted by the SDK compliance module. Sustained > 0 indicates evaluator or policy-load failures.",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 20},
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(sap_cloud_sdk_errors_total{module=\"compliance\", service_name=~\"$agent\"}[5m]))",
+          "legendFormat": "{{operation}}"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "cps"}}
+    }
+  ]
+}

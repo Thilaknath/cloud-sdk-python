@@ -34,6 +34,10 @@ dependencies = [
 extensibility = ["a2a-sdk>=0.2.0"]
 starlette = ["starlette>=0.40.0"]
 langchain = ["langchain-core>=1.2.7"]
+compliance = [
+    "agent-governance-toolkit-core>=4.0.0",
+    "pyyaml>=6.0",
+]
 
 [build-system]
 requires = ["hatchling"]

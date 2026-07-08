@@ -12,6 +12,7 @@ class Module(str, Enum):
     AICORE = "aicore"
     AUDITLOG = "auditlog"
     AUDITLOG_NG = "auditlog_ng"
+    COMPLIANCE = "compliance"
     DATA_ANONYMIZATION = "data_anonymization"
     DESTINATION = "destination"
     DMS = "dms"
