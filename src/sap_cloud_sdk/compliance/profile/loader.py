@@ -17,10 +17,12 @@ from sap_cloud_sdk.compliance.exceptions import (
     PolicyLoadError,
     ProfileValidationError,
 )
+from sap_cloud_sdk.core.telemetry import Module, Operation, record_metrics
 
 _ALLOWED_RISK_CLASSES = {"prohibited", "high", "limited", "minimal"}
 
 
+@record_metrics(Module.COMPLIANCE, Operation.COMPLIANCE_PROFILE_LOAD)
 def load_profile(path: Union[str, Path]) -> AgentProfile:
     """Load an :class:`AgentProfile` from ``path``.
 

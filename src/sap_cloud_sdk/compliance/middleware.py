@@ -28,6 +28,7 @@ from sap_cloud_sdk.compliance.exceptions import (
 from sap_cloud_sdk.compliance.policies.loader import load_engine
 from sap_cloud_sdk.compliance.profile.loader import load_profile
 from sap_cloud_sdk.core.telemetry import Module, Operation, record_metrics
+from sap_cloud_sdk.core.telemetry.tracer import add_span_attribute
 
 
 class SAPComplianceMiddleware:
@@ -141,18 +142,23 @@ class SAPComplianceMiddleware:
         """
         injection_decision, injection_score = self._detect_injection(prompt)
         if injection_decision is not None:
+            _emit_decision_attrs(injection_decision, stage=stage)
             return injection_decision
 
         if self._engine is None:
-            return ComplianceDecision(
+            decision = ComplianceDecision(
                 allowed=True,
                 rule_id="",
                 reason="no policy",
                 prompt_injection_score=injection_score,
             )
+            _emit_decision_attrs(decision, stage=stage)
+            return decision
 
         eval_context = self._build_context(action, tool_args, context)
-        return self._evaluate_policy(eval_context, stage, injection_score)
+        decision = self._evaluate_policy(eval_context, stage, injection_score)
+        _emit_decision_attrs(decision, stage=stage)
+        return decision
 
     def _detect_injection(
         self, prompt: str
@@ -239,3 +245,16 @@ def _fail_closed(source: str, exc: Exception) -> ComplianceDecision:
         reason=f"fail-closed on {source}: {exc}",
         severity="critical",
     )
+
+
+def _emit_decision_attrs(decision: ComplianceDecision, *, stage: str) -> None:
+    add_span_attribute("compliance.stage", stage)
+    add_span_attribute("compliance.allowed", decision.allowed)
+    if decision.rule_id:
+        add_span_attribute("compliance.rule_id", decision.rule_id)
+    if decision.severity:
+        add_span_attribute("compliance.severity", decision.severity)
+    if decision.prompt_injection_score is not None:
+        add_span_attribute(
+            "compliance.prompt_injection_score", decision.prompt_injection_score
+        )

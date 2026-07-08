@@ -26,6 +26,7 @@ from sap_cloud_sdk.compliance.exceptions import (
     PolicyLoadError,
 )
 from sap_cloud_sdk.compliance.policies.loader import load_policy_objects
+from sap_cloud_sdk.core.telemetry import Module, Operation, record_metrics
 
 
 CI_BANNER = (
@@ -54,6 +55,7 @@ class AnnexIVOptions:
     system_description: str
 
 
+@record_metrics(Module.COMPLIANCE, Operation.COMPLIANCE_ANNEX_IV_GENERATE)
 def regenerate(
     repo_root: Union[str, Path],
     *,

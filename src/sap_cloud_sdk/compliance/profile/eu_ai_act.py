@@ -13,8 +13,10 @@ from typing import Any
 
 from sap_cloud_sdk.compliance._models import AgentProfile
 from sap_cloud_sdk.compliance.exceptions import AGTNotInstalledError
+from sap_cloud_sdk.core.telemetry import Module, Operation, record_metrics
 
 
+@record_metrics(Module.COMPLIANCE, Operation.COMPLIANCE_EU_AI_ACT_CHECK)
 def check(profile: AgentProfile) -> Any:
     """Run AGT's ``EUAIActRiskClassifier`` and return the result.
 

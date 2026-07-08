@@ -127,7 +127,11 @@ def test_middleware_no_features_skips_agt_import(
             raise ImportError(f"blocked: {name}")
         return original_import(name, *_a, **_k)
 
-    original_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__  # type: ignore[index]
+    original_import = (
+        __builtins__["__import__"]
+        if isinstance(__builtins__, dict)
+        else __builtins__.__import__
+    )  # type: ignore[index]
     monkeypatch.delitem(sys.modules, "agent_os", raising=False)
     monkeypatch.delitem(sys.modules, "agent_os.prompt_injection", raising=False)
     monkeypatch.setattr("builtins.__import__", blocker)
@@ -143,3 +147,18 @@ def test_middleware_no_features_skips_agt_import(
     d = mw.evaluate("hello")
     assert d.allowed is True
     assert d.reason == "no policy"
+
+
+def test_middleware_emits_span_attributes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """evaluate() records decision attributes on the current span."""
+    captured: dict[str, object] = {}
+
+    def fake_add(key: str, value: object) -> None:
+        captured[key] = value
+
+    monkeypatch.setattr(
+        "sap_cloud_sdk.compliance.middleware.add_span_attribute", fake_add
+    )
+    _mw().evaluate("hello", action="tool:vendor.search", stage="pre_tool")
+    assert captured["compliance.stage"] == "pre_tool"
+    assert captured["compliance.allowed"] is True
