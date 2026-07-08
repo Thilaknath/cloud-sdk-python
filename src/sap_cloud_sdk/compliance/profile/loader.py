@@ -39,6 +39,8 @@ def load_profile(path: Union[str, Path]) -> AgentProfile:
         raw = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
     except FileNotFoundError as exc:
         raise PolicyLoadError(f"Profile file not found: {profile_path}") from exc
+    except OSError as exc:
+        raise PolicyLoadError(f"Failed to read {profile_path}: {exc}") from exc
     except yaml.YAMLError as exc:
         raise PolicyLoadError(f"Failed to parse {profile_path}: {exc}") from exc
 
@@ -46,11 +48,9 @@ def load_profile(path: Union[str, Path]) -> AgentProfile:
 
 
 def _from_dict(data: dict[str, Any], *, source: str) -> AgentProfile:
-    agent_name = data.get("id") or data.get("agent_name")
+    agent_name = data.get("id")
     if not agent_name:
-        raise ProfileValidationError(
-            f"{source}: profile missing required field 'id' (or 'agent_name')"
-        )
+        raise ProfileValidationError(f"{source}: profile missing required field 'id'")
 
     risk_class = str(data.get("risk_class", "minimal")).lower()
     if risk_class not in _ALLOWED_RISK_CLASSES:
@@ -59,10 +59,10 @@ def _from_dict(data: dict[str, Any], *, source: str) -> AgentProfile:
             f"{sorted(_ALLOWED_RISK_CLASSES)}, got {risk_class!r}"
         )
 
-    purpose = str(data.get("intended_purpose") or data.get("description") or "").strip()
+    purpose = str(data.get("intended_purpose") or "").strip()
     if not purpose:
         raise ProfileValidationError(
-            f"{source}: profile missing 'intended_purpose' (or 'description')"
+            f"{source}: profile missing required field 'intended_purpose'"
         )
 
     return AgentProfile(
@@ -70,7 +70,7 @@ def _from_dict(data: dict[str, Any], *, source: str) -> AgentProfile:
         risk_class=risk_class,
         purpose=purpose,
         data_categories=list(data.get("data_categories") or []),
-        deployer=data.get("owner_team") or data.get("deployer"),
+        deployer=data.get("owner_team"),
         provider=data.get("provider"),
         annex_iii_area=data.get("annex_iii_area"),
         extras={
@@ -79,13 +79,10 @@ def _from_dict(data: dict[str, Any], *, source: str) -> AgentProfile:
             if k
             not in {
                 "id",
-                "agent_name",
                 "risk_class",
                 "intended_purpose",
-                "description",
                 "data_categories",
                 "owner_team",
-                "deployer",
                 "provider",
                 "annex_iii_area",
             }
