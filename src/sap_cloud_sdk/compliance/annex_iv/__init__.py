@@ -9,11 +9,7 @@ CLI::
     python -m sap_cloud_sdk.compliance.annex_iv <repo-root>
 """
 
-from sap_cloud_sdk.compliance.annex_iv.generator import (
-    AnnexIVOptions,
-    git_short_sha,
-    regenerate,
-)
+from sap_cloud_sdk.compliance.annex_iv.generator import AnnexIVOptions, regenerate
 
 
-__all__ = ["regenerate", "AnnexIVOptions", "git_short_sha"]
+__all__ = ["regenerate", "AnnexIVOptions"]
