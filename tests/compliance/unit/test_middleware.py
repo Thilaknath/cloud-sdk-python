@@ -114,3 +114,32 @@ def test_middleware_fail_open_raises_on_error(monkeypatch: pytest.MonkeyPatch) -
 def test_middleware_config_property() -> None:
     mw = _mw()
     assert mw.config.agent_name == "sample-agent"
+
+
+def test_middleware_no_features_skips_agt_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Middleware with all features off must not import agent_os."""
+    import sys
+
+    def blocker(name: str, *_a: object, **_k: object) -> object:
+        if name.startswith("agent_os"):
+            raise ImportError(f"blocked: {name}")
+        return original_import(name, *_a, **_k)
+
+    original_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__  # type: ignore[index]
+    monkeypatch.delitem(sys.modules, "agent_os", raising=False)
+    monkeypatch.delitem(sys.modules, "agent_os.prompt_injection", raising=False)
+    monkeypatch.setattr("builtins.__import__", blocker)
+
+    cfg = ComplianceConfig(
+        agent_name="noop",
+        policy_file=None,
+        profile_file=None,
+        prompt_injection_detection=False,
+        fail_closed=True,
+    )
+    mw = SAPComplianceMiddleware(cfg)
+    d = mw.evaluate("hello")
+    assert d.allowed is True
+    assert d.reason == "no policy"

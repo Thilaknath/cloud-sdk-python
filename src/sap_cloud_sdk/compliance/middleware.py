@@ -65,21 +65,22 @@ class SAPComplianceMiddleware:
         return cls(config)
 
     def _initialize(self) -> None:
-        try:
-            from agent_os.prompt_injection import (
-                DetectionConfig,
-                PromptInjectionDetector,
-            )
-        except ImportError as exc:
-            raise AGTNotInstalledError(
-                "The compliance extra is not installed. Install with "
-                "'pip install sap_cloud_sdk[compliance]'."
-            ) from exc
-
         if self._config.policy_file is not None:
             self._engine = load_engine(self._config.policy_file)
 
         if self._config.prompt_injection_detection:
+            try:
+                from agent_os.prompt_injection import (
+                    DetectionConfig,
+                    PromptInjectionDetector,
+                )
+            except ImportError as exc:
+                raise AGTNotInstalledError(
+                    "Prompt-injection detection requires the compliance "
+                    "extra. Install with 'pip install "
+                    "sap_cloud_sdk[compliance]' or set "
+                    "prompt_injection_detection=False."
+                ) from exc
             self._injection_detector = PromptInjectionDetector(
                 DetectionConfig(sensitivity="balanced")
             )
