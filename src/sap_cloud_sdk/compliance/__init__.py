@@ -24,7 +24,7 @@ Usage::
     )
 """
 
-from sap_cloud_sdk.compliance._models import AgentProfile, ComplianceDecision
+from sap_cloud_sdk.compliance._models import AgentProfile, ComplianceDecision, Stage
 from sap_cloud_sdk.compliance.config import ComplianceConfig
 from sap_cloud_sdk.compliance.exceptions import (
     AGTNotInstalledError,
@@ -41,6 +41,7 @@ __all__ = [
     "SAPComplianceMiddleware",
     "AgentProfile",
     "ComplianceDecision",
+    "Stage",
     "ComplianceError",
     "PolicyLoadError",
     "ProfileValidationError",

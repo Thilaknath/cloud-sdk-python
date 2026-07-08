@@ -7,12 +7,26 @@ breaking external imports.
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Optional
 
 
 def _utcnow() -> datetime:
     """Return timezone-aware UTC ``now``."""
     return datetime.now(timezone.utc)
+
+
+class Stage(str, Enum):
+    """Policy evaluation lifecycle stages.
+
+    ``str`` subclass so existing string call sites (``stage="pre_tool"``)
+    keep working while typed callers can use ``Stage.PRE_TOOL``.
+    """
+
+    PRE_INPUT = "pre_input"
+    PRE_TOOL = "pre_tool"
+    POST_TOOL = "post_tool"
+    PRE_OUTPUT = "pre_output"
 
 
 @dataclass

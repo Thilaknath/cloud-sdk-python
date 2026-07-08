@@ -11,6 +11,7 @@ from sap_cloud_sdk.compliance import (
     ComplianceError,
     PolicyLoadError,
     SAPComplianceMiddleware,
+    Stage,
 )
 
 
@@ -190,3 +191,14 @@ def test_middleware_forwards_require_approval() -> None:
     )
     assert d.action == "require_approval"
     assert d.severity == "warn"
+
+
+def test_middleware_accepts_stage_enum() -> None:
+    d = _mw().evaluate("hello", action="tool:vendor.search", stage=Stage.PRE_TOOL)
+    assert d.allowed is True
+
+
+def test_middleware_stage_enum_str_compat() -> None:
+    """Stage enum values equal their string literals — no call-site breakage."""
+    assert Stage.PRE_TOOL == "pre_tool"
+    assert Stage.POST_TOOL == "post_tool"

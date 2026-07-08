@@ -38,3 +38,15 @@ def test_config_defaults() -> None:
     assert cfg.fail_closed is True
     assert cfg.policy_file is None
     assert cfg.profile_file is None
+    assert cfg.injection_sensitivity == "balanced"
+
+
+def test_config_accepts_valid_injection_sensitivity() -> None:
+    for level in ("low", "balanced", "high"):
+        cfg = ComplianceConfig(agent_name="agent", injection_sensitivity=level)  # type: ignore[arg-type]
+        assert cfg.injection_sensitivity == level
+
+
+def test_config_rejects_invalid_injection_sensitivity() -> None:
+    with pytest.raises(ValueError):
+        ComplianceConfig(agent_name="agent", injection_sensitivity="paranoid")  # type: ignore[arg-type]

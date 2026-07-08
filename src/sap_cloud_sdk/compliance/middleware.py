@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union, cast
 
 from sap_cloud_sdk.compliance._models import AgentProfile, ComplianceDecision
 from sap_cloud_sdk.compliance.config import ComplianceConfig
@@ -53,6 +53,7 @@ class SAPComplianceMiddleware:
         policy_file: Optional[Union[str, Path]] = None,
         profile_file: Optional[Union[str, Path]] = None,
         prompt_injection_detection: bool = True,
+        injection_sensitivity: str = "balanced",
         fail_closed: bool = True,
     ) -> "SAPComplianceMiddleware":
         """Construct a middleware from explicit paths without a config object."""
@@ -61,6 +62,9 @@ class SAPComplianceMiddleware:
             policy_file=Path(policy_file) if policy_file else None,
             profile_file=Path(profile_file) if profile_file else None,
             prompt_injection_detection=prompt_injection_detection,
+            injection_sensitivity=cast(
+                'Literal["low", "balanced", "high"]', injection_sensitivity
+            ),
             fail_closed=fail_closed,
         )
         return cls(config)
@@ -83,7 +87,7 @@ class SAPComplianceMiddleware:
                     "prompt_injection_detection=False."
                 ) from exc
             self._injection_detector = PromptInjectionDetector(
-                DetectionConfig(sensitivity="balanced")
+                DetectionConfig(sensitivity=self._config.injection_sensitivity)
             )
 
         if self._config.profile_file is not None:
