@@ -1,6 +1,7 @@
 """BDD step definitions for the compliance integration feature."""
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +19,9 @@ scenarios("compliance.feature")
 
 @given("the compliance extra is installed")
 def _agt_installed() -> None:
-    from sap_cloud_sdk.compliance import _AGT_AVAILABLE
-
-    assert _AGT_AVAILABLE, "agent-governance-toolkit-core is required for this suite"
+    assert find_spec("agentmesh") is not None, (
+        "agent-governance-toolkit-core is required for this suite"
+    )
 
 
 @pytest.fixture
@@ -74,7 +75,7 @@ def _evaluate_simple(
     prompt: str,
     action: str,
 ) -> None:
-    state["report"] = middleware.evaluate(prompt, action=action)
+    state["decision"] = middleware.evaluate(prompt, action=action)
 
 
 @when(
@@ -89,7 +90,7 @@ def _evaluate_with_args(
     action: str,
     args_json: str,
 ) -> None:
-    state["report"] = middleware.evaluate(
+    state["decision"] = middleware.evaluate(
         prompt, action=action, tool_args=json.loads(args_json)
     )
 
@@ -100,32 +101,30 @@ def _evaluate_prompt_only(
     state: dict[str, Any],
     prompt: str,
 ) -> None:
-    state["report"] = middleware.evaluate(prompt)
+    state["decision"] = middleware.evaluate(prompt)
 
 
 @then("the decision should be allowed")
 def _allowed(state: dict[str, Any]) -> None:
-    assert state["report"].decision.allowed is True
+    assert state["decision"].allowed is True
 
 
 @then("the decision should be denied")
 def _denied(state: dict[str, Any]) -> None:
-    assert state["report"].decision.allowed is False
+    assert state["decision"].allowed is False
 
 
 @then("the report should carry no prompt-injection flag")
 def _no_injection(state: dict[str, Any]) -> None:
-    report = state["report"]
-    assert report.decision.rule_id != "prompt-injection-detector"
+    assert state["decision"].rule_id != "prompt-injection-detector"
 
 
 @then("the report should carry a prompt-injection flag")
 def _yes_injection(state: dict[str, Any]) -> None:
-    report = state["report"]
-    assert report.decision.rule_id == "prompt-injection-detector"
+    assert state["decision"].rule_id == "prompt-injection-detector"
 
 
 @then("the reason should mention the vendor blocklist")
 def _blocked_reason(state: dict[str, Any]) -> None:
-    reason = state["report"].decision.reason.lower()
+    reason = state["decision"].reason.lower()
     assert "vendor" in reason or "block" in reason

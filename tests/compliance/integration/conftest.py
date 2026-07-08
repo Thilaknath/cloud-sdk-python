@@ -4,11 +4,10 @@ Skips every scenario when the ``compliance`` extra is not installed so the
 suite is safe to run against the base SDK wheel.
 """
 
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
-
-from sap_cloud_sdk.compliance import _AGT_AVAILABLE
 
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
@@ -16,7 +15,7 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 @pytest.fixture(autouse=True)
 def _skip_without_agt() -> None:
-    if not _AGT_AVAILABLE:
+    if find_spec("agentmesh") is None:
         pytest.skip("compliance extra (agent-governance-toolkit-core) not installed")
 
 

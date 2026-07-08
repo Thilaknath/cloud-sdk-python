@@ -11,26 +11,20 @@ Install::
 
 Usage::
 
-    from sap_cloud_sdk.compliance import create_client, ComplianceConfig
+    from sap_cloud_sdk.compliance import SAPComplianceMiddleware
 
-    config = ComplianceConfig(
+    middleware = SAPComplianceMiddleware.from_paths(
         agent_name="procurement-sourcing",
         policy_file="policies/sourcing.yaml",
         profile_file="policies/profile-sourcing.yaml",
     )
-    client = create_client(config=config)
-    report = client.evaluate("Find a vendor for widgets", action="tool:vendor.search")
+    decision = middleware.evaluate(
+        "Find a vendor for widgets",
+        action="tool:vendor.search",
+    )
 """
 
-from sap_cloud_sdk.compliance._models import (
-    AgentProfile,
-    ComplianceReport,
-    PolicyDecision,
-)
-from sap_cloud_sdk.compliance.client import (
-    ComplianceClient,
-    create_client,
-)
+from sap_cloud_sdk.compliance._models import AgentProfile, ComplianceDecision
 from sap_cloud_sdk.compliance.config import ComplianceConfig
 from sap_cloud_sdk.compliance.exceptions import (
     AGTNotInstalledError,
@@ -41,19 +35,12 @@ from sap_cloud_sdk.compliance.exceptions import (
 )
 from sap_cloud_sdk.compliance.middleware import SAPComplianceMiddleware
 
-from importlib.util import find_spec
-
-_AGT_AVAILABLE = find_spec("agentmesh") is not None
-
 
 __all__ = [
-    "create_client",
-    "ComplianceClient",
     "ComplianceConfig",
     "SAPComplianceMiddleware",
     "AgentProfile",
-    "PolicyDecision",
-    "ComplianceReport",
+    "ComplianceDecision",
     "ComplianceError",
     "PolicyLoadError",
     "ProfileValidationError",

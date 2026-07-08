@@ -3,7 +3,8 @@
 Wraps AGT's ``PolicyEngine`` + ``PromptInjectionDetector`` behind a single
 :meth:`evaluate` entry point. Agent frameworks (LangGraph, A2A, custom
 handlers) call ``evaluate()`` before every tool call or LLM invocation and
-inspect the returned :class:`ComplianceReport` to decide whether to proceed.
+inspect the returned :class:`ComplianceDecision` to decide whether to
+proceed.
 
 The middleware does not decide *how* to respond to a deny — callers wrap
 the result in whatever protocol object their framework requires (a
@@ -18,17 +19,13 @@ import time
 from pathlib import Path
 from typing import Any, Optional, Union
 
-from sap_cloud_sdk.compliance._models import (
-    AgentProfile,
-    ComplianceReport,
-    PolicyDecision,
-)
+from sap_cloud_sdk.compliance._models import AgentProfile, ComplianceDecision
 from sap_cloud_sdk.compliance.config import ComplianceConfig
 from sap_cloud_sdk.compliance.exceptions import (
     AGTNotInstalledError,
     ComplianceError,
 )
-from sap_cloud_sdk.compliance.policies.loader import load_policies, load_policy
+from sap_cloud_sdk.compliance.policies.loader import load_engine
 from sap_cloud_sdk.compliance.profile.loader import load_profile
 from sap_cloud_sdk.core.telemetry import Module, Operation, record_metrics
 
@@ -38,27 +35,34 @@ class SAPComplianceMiddleware:
 
     Args:
         config: Validated :class:`ComplianceConfig`.
-        tool_to_action: Optional map from tool name to policy action label.
-            When a tool name is not in the map, the tool name is used
-            verbatim.
-        _telemetry_source: Internal telemetry attribution. Not for external
-            use.
     """
 
-    def __init__(
-        self,
-        config: ComplianceConfig,
-        *,
-        tool_to_action: Optional[dict[str, str]] = None,
-        _telemetry_source: Optional[Module] = None,
-    ) -> None:
+    def __init__(self, config: ComplianceConfig) -> None:
         self._config = config
-        self._tool_to_action = tool_to_action or {}
-        self._telemetry_source = _telemetry_source
         self._profile: Optional[AgentProfile] = None
         self._engine: Optional[Any] = None
         self._injection_detector: Optional[Any] = None
         self._initialize()
+
+    @classmethod
+    def from_paths(
+        cls,
+        *,
+        agent_name: str,
+        policy_file: Optional[Union[str, Path]] = None,
+        profile_file: Optional[Union[str, Path]] = None,
+        prompt_injection_detection: bool = True,
+        fail_closed: bool = True,
+    ) -> "SAPComplianceMiddleware":
+        """Construct a middleware from explicit paths without a config object."""
+        config = ComplianceConfig(
+            agent_name=agent_name,
+            policy_file=Path(policy_file) if policy_file else None,
+            profile_file=Path(profile_file) if profile_file else None,
+            prompt_injection_detection=prompt_injection_detection,
+            fail_closed=fail_closed,
+        )
+        return cls(config)
 
     def _initialize(self) -> None:
         try:
@@ -73,7 +77,7 @@ class SAPComplianceMiddleware:
             ) from exc
 
         if self._config.policy_file is not None:
-            self._engine = load_policy(self._config.policy_file)
+            self._engine = load_engine(self._config.policy_file)
 
         if self._config.prompt_injection_detection:
             self._injection_detector = PromptInjectionDetector(
@@ -103,7 +107,7 @@ class SAPComplianceMiddleware:
             PolicyLoadError: If any file fails to parse.
             AGTNotInstalledError: If the ``compliance`` extra is not installed.
         """
-        self._engine = load_policies(directory)
+        self._engine = load_engine(directory)
 
     @record_metrics(Module.COMPLIANCE, Operation.COMPLIANCE_POLICY_EVALUATE)
     def evaluate(
@@ -111,108 +115,126 @@ class SAPComplianceMiddleware:
         prompt: str,
         *,
         action: Optional[str] = None,
-        tool_name: Optional[str] = None,
         tool_args: Optional[dict[str, Any]] = None,
         context: Optional[dict[str, Any]] = None,
         stage: str = "pre_tool",
-    ) -> ComplianceReport:
+    ) -> ComplianceDecision:
         """Evaluate a candidate action against the configured policies.
 
         Args:
             prompt: Inbound user or tool prompt (used for prompt-injection
                 detection).
-            action: Explicit policy action label. When omitted, ``tool_name``
-                is looked up in ``tool_to_action``.
-            tool_name: Optional tool name.
-            tool_args: Optional tool-call arguments merged into the
-                evaluator context.
+            action: Explicit policy action label.
+            tool_args: Optional tool-call arguments merged into the evaluator
+                context.
             context: Additional context (tenant, user, request id).
             stage: Policy stage (``pre_input``, ``pre_tool``, ``post_tool``,
                 ``pre_output``).
 
         Returns:
-            ComplianceReport: Aggregated decision.
+            ComplianceDecision: The evaluation result.
 
         Raises:
             ComplianceError: On evaluator failure when
                 ``config.fail_closed=False``.
         """
-        resolved_action = action or (
-            self._tool_to_action.get(tool_name, tool_name) if tool_name else None
-        )
-
-        injection_score: Optional[float] = None
-        if self._injection_detector is not None and prompt:
-            try:
-                result = self._injection_detector.detect(
-                    prompt, source=tool_name or "prompt"
-                )
-                injection_score = getattr(result, "confidence", None)
-                if getattr(result, "is_injection", False):
-                    return ComplianceReport(
-                        decision=PolicyDecision(
-                            allowed=False,
-                            rule_id="prompt-injection-detector",
-                            reason=getattr(result, "explanation", "prompt injection"),
-                            severity=self._threat_level(result),
-                        ),
-                        prompt_injection_score=injection_score,
-                    )
-            except Exception as exc:
-                if self._config.fail_closed:
-                    return _fail_closed_report("prompt-injection", exc)
-                raise ComplianceError(
-                    f"Prompt-injection detection failed: {exc}"
-                ) from exc
+        injection_decision, injection_score = self._detect_injection(prompt)
+        if injection_decision is not None:
+            return injection_decision
 
         if self._engine is None:
-            return ComplianceReport(
-                decision=PolicyDecision(allowed=True, rule_id="", reason="no policy"),
+            return ComplianceDecision(
+                allowed=True,
+                rule_id="",
+                reason="no policy",
                 prompt_injection_score=injection_score,
             )
 
+        eval_context = self._build_context(action, tool_args, context)
+        return self._evaluate_policy(eval_context, stage, injection_score)
+
+    def _detect_injection(
+        self, prompt: str
+    ) -> tuple[Optional[ComplianceDecision], Optional[float]]:
+        """Run prompt-injection detection.
+
+        Returns:
+            A tuple ``(decision, score)``. ``decision`` is non-None only when
+            an injection was detected (or fail-closed on detector error);
+            ``score`` is the confidence value from the detector, or ``None``
+            when detection did not run.
+        """
+        if self._injection_detector is None or not prompt:
+            return None, None
+
+        try:
+            result = self._injection_detector.detect(prompt, source="prompt")
+        except (RuntimeError, ValueError) as exc:
+            if self._config.fail_closed:
+                return _fail_closed("prompt-injection", exc), None
+            raise ComplianceError(f"Prompt-injection detection failed: {exc}") from exc
+
+        score = getattr(result, "confidence", None)
+        if not getattr(result, "is_injection", False):
+            return None, score
+
+        level = getattr(getattr(result, "threat_level", None), "value", None)
+        decision = ComplianceDecision(
+            allowed=False,
+            rule_id="prompt-injection-detector",
+            reason=getattr(result, "explanation", "prompt injection"),
+            severity=str(level) if level else "high",
+            prompt_injection_score=score,
+        )
+        return decision, score
+
+    @staticmethod
+    def _build_context(
+        action: Optional[str],
+        tool_args: Optional[dict[str, Any]],
+        context: Optional[dict[str, Any]],
+    ) -> dict[str, Any]:
         eval_context: dict[str, Any] = {}
-        if resolved_action:
-            eval_context["action"] = resolved_action
+        if action:
+            eval_context["action"] = action
         if tool_args:
             eval_context.update(tool_args)
         if context:
             eval_context.update(context)
+        return eval_context
 
+    def _evaluate_policy(
+        self,
+        eval_context: dict[str, Any],
+        stage: str,
+        injection_score: Optional[float],
+    ) -> ComplianceDecision:
+        assert self._engine is not None
         t0 = time.perf_counter()
         try:
             decision = self._engine.evaluate(
                 self._config.agent_name, eval_context, stage=stage
             )
-        except Exception as exc:
+        except (RuntimeError, ValueError, KeyError) as exc:
             if self._config.fail_closed:
-                return _fail_closed_report("policy-evaluator", exc)
+                return _fail_closed("policy-evaluator", exc)
             raise ComplianceError(f"Policy evaluation failed: {exc}") from exc
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        return ComplianceReport(
-            decision=PolicyDecision(
-                allowed=bool(getattr(decision, "allowed", False)),
-                rule_id=getattr(decision, "matched_rule", "") or "",
-                reason=getattr(decision, "reason", "") or "",
-                severity="info",
-            ),
+        return ComplianceDecision(
+            allowed=bool(getattr(decision, "allowed", False)),
+            rule_id=getattr(decision, "matched_rule", "") or "",
+            reason=getattr(decision, "reason", "") or "",
+            severity="info",
             prompt_injection_score=injection_score,
-            metadata={"latency_ms": latency_ms},
+            latency_ms=latency_ms,
         )
 
-    @staticmethod
-    def _threat_level(result: Any) -> str:
-        level = getattr(getattr(result, "threat_level", None), "value", None)
-        return str(level) if level else "high"
 
-
-def _fail_closed_report(source: str, exc: Exception) -> ComplianceReport:
-    return ComplianceReport(
-        decision=PolicyDecision(
-            allowed=False,
-            rule_id=source,
-            reason=f"fail-closed on {source}: {exc}",
-            severity="critical",
-        ),
+def _fail_closed(source: str, exc: Exception) -> ComplianceDecision:
+    return ComplianceDecision(
+        allowed=False,
+        rule_id=source,
+        reason=f"fail-closed on {source}: {exc}",
+        severity="critical",
     )
