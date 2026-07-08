@@ -46,6 +46,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/sap_cloud_sdk", "src/buf"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"src/sap_cloud_sdk/compliance/grafana/agent-compliance-dashboard.template.json" = "sap_cloud_sdk/compliance/grafana/agent-compliance-dashboard.template.json"
+
 [dependency-groups]
 dev = [
     "pytest>=8.4.2",
