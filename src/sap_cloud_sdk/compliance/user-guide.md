@@ -25,51 +25,58 @@ pip install "sap_cloud_sdk[compliance]"
 Installs `agent-governance-toolkit-core>=4.0.0` from PyPI. Base
 `pip install sap_cloud_sdk` remains AGT-free.
 
-Missing extra raises `AGTNotInstalledError` on client construction with an
-actionable message.
+Importing the module without the extra raises `AGTNotInstalledError`
+with an actionable message.
 
 ## Quick start
 
 ```python
-from sap_cloud_sdk.compliance import create_client, ComplianceConfig
+from sap_cloud_sdk.compliance import SAPComplianceMiddleware
 
-config = ComplianceConfig(
+middleware = SAPComplianceMiddleware.from_paths(
     agent_name="procurement-sourcing",
     policy_file="policies/sourcing.yaml",
     profile_file="policies/profile-sourcing.yaml",
+    prompt_injection_detection=True,
+    fail_closed=True,
 )
-client = create_client(config=config)
 
-report = client.evaluate(
+decision = middleware.evaluate(
     prompt="Find a vendor for widgets",
     action="tool:vendor.search",
     context={"tenant": "acme"},
 )
-if not report.decision.allowed:
-    raise PermissionError(report.decision.reason)
+if not decision.allowed:
+    raise PermissionError(decision.reason)
 ```
+
+`decision` is a flat `ComplianceDecision` — access `.allowed`, `.rule_id`,
+`.reason`, `.severity`, `.prompt_injection_score`, `.latency_ms` directly.
 
 ## Configuration
 
-See `ComplianceConfig` for the full field list. Common fields:
+`ComplianceConfig` fields:
 
 | Field | Purpose |
 |---|---|
 | `agent_name` | Stable identifier; appears in telemetry and audit records. |
-| `policy_file` | YAML consumed by AGT's `PolicyEngine`. |
+| `policy_file` | YAML file (or directory) consumed by AGT's `PolicyEngine`. |
 | `profile_file` | Agent profile YAML — risk class, purpose, data categories. |
-| `prompt_injection_detection` | Wraps inbound prompts in AGT's detector. |
+| `prompt_injection_detection` | Enable AGT's prompt-injection detector. |
 | `fail_closed` | Deny on evaluator exception (default `True`). |
+
+`SAPComplianceMiddleware.from_paths(...)` is the sugar factory. Instantiate
+`SAPComplianceMiddleware(config)` directly if you already have a
+`ComplianceConfig`.
 
 ## API reference
 
 Public re-exports from `sap_cloud_sdk.compliance`:
 
-- `create_client(config=..., agent_name=..., ...)` — factory.
-- `ComplianceClient` — main client.
+- `SAPComplianceMiddleware` — evaluation entry point.
 - `ComplianceConfig` — configuration dataclass.
 - `AgentProfile` — profile dataclass.
-- `PolicyDecision`, `ComplianceReport` — result types.
+- `ComplianceDecision` — flat result type.
 - Exceptions: `ComplianceError`, `PolicyLoadError`, `ProfileValidationError`,
   `AnnexIVGenerationError`, `AGTNotInstalledError`.
 
@@ -78,12 +85,19 @@ Public re-exports from `sap_cloud_sdk.compliance`:
 ### Annex IV documentation
 
 ```bash
-python -m sap_cloud_sdk.compliance.annex_iv /path/to/agent-repo
+python -m sap_cloud_sdk.compliance.annex_iv /path/to/agent-repo \
+  --system-name "procurement-sourcing" \
+  --provider "example.com" \
+  --description "Sourcing agent."
 ```
 
 Emits a Markdown file suitable for the EU AI Act Article 11 technical
-documentation obligation. Wire it into CI via the reusable workflow at
-`.github/workflows/annex-iv-reusable.yml`:
+documentation obligation. Deterministic across runs (safe for CI drift
+gates). Reads `policies/*.yaml` for rules and `policies/profile-*.yaml`
+for the appendix — including `risk_register`, `human_oversight`, and
+`accuracy_metrics` tables.
+
+Wire into CI via the reusable workflow:
 
 ```yaml
 jobs:
@@ -104,21 +118,26 @@ result = check(profile)
 print(result.risk_level, result.triggers)
 ```
 
-Wraps AGT's `EUAIActRiskClassifier`. Use `result.risk_level` (a
-`RiskLevel` enum) to gate deployment or feed Annex IV Section 3.
+Wraps AGT's `EUAIActRiskClassifier`.
 
 ### Policy stages
 
 `evaluate()` accepts `stage=` (`pre_input`, `pre_tool`, `post_tool`,
-`pre_output`). Rules in the loaded policy file filter by matching
-`stage`. Default is `pre_tool`.
+`pre_output`). Rules filter by matching `stage`. Default is `pre_tool`.
 
 ### Grafana dashboard
 
-Copy `src/sap_cloud_sdk/compliance/grafana/agent-compliance-dashboard.template.json`
-into your Grafana instance, then set `${DS_PROMETHEUS}` and `${agent}`
-template variables. Panels consume OTLP-exported metrics — no extra
-scrapers required.
+The wheel ships `sap_cloud_sdk/compliance/grafana/agent-compliance-dashboard.template.json`
+as package data. Load via `importlib.resources`:
+
+```python
+from importlib.resources import files
+dash = files("sap_cloud_sdk.compliance.grafana") \
+    .joinpath("agent-compliance-dashboard.template.json").read_text()
+```
+
+Import into Grafana, then set `${DS_PROMETHEUS}` and `${agent}` template
+variables. Panels consume OTLP-exported metrics — no extra scrapers.
 
 ## Troubleshooting
 
@@ -126,9 +145,13 @@ scrapers required.
 installed. Reinstall with `pip install "sap_cloud_sdk[compliance]"`.
 
 **`ProfileValidationError` on `load_profile()`.** The YAML is missing a
-required field (`risk_class`, `purpose`) or `risk_class` is not one of
-`prohibited|high|limited|minimal`.
+required field (`id`, `intended_purpose`, `risk_class`) or `risk_class`
+is not one of `prohibited|high|limited|minimal`. The loader is strict —
+no legacy aliases (`agent_name`, `description`, `deployer`).
+
+**`PolicyLoadError` on `from_paths(...)`.** Policy YAML violates the AGT
+4.x schema. `PolicyRule.condition` must be a CEL string (AGT 3.x
+dict-shaped conditions are rejected).
 
 **Metrics not showing in Grafana.** Confirm the OTLP exporter target is
-reachable and the Prometheus data source name matches the template's
-`${DS_PROMETHEUS}` placeholder.
+reachable and the Prometheus data source matches `${DS_PROMETHEUS}`.
